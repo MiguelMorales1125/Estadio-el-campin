@@ -182,7 +182,7 @@ public static class SessionMenu
     private static ConsoleKeyInfo? WaitForKeyPressWithRefresh(int timeoutMs)
     {
         int elapsed = 0;
-        const int stepMs = 50;
+        const int stepMs = 100;
 
         while (elapsed < timeoutMs)
         {
