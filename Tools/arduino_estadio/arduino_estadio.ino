@@ -14,7 +14,7 @@
 #define PIN_BUZZER_LEFT  5
 #define PIN_BUZZER_RIGHT 3
 
-// LDR photocell (F21 module)
+// LDR photocell
 #define PIN_LDR A2
 
 // LCD I2C: SDA=A4, SCL=A5 (hardware I2C pins)
@@ -29,12 +29,13 @@ unsigned long lastIrLeftTriggerMs = 0;
 unsigned long lastIrRightTriggerMs = 0;
 const unsigned long IR_COOLDOWN_MS = 4000;
 
-// LCD state
 enum LcdMode { LCD_SCORES, LCD_GOAL, LCD_MATCH_END, LCD_CUSTOM, LCD_EMPTY };
 LcdMode currentLcdMode = LCD_EMPTY;
+String lcdTeamLeft = "";
+String lcdTeamRight = "";
 int lcdScoreLeft = 0;
 int lcdScoreRight = 0;
-String lcdGoalTeam = "";
+String lcdGoalSide = "";
 String lcdCustomText = "";
 
 void setup() {
@@ -73,6 +74,18 @@ void loop() {
     delay(50);
 }
 
+String getField(String line, int fieldIndex) {
+    int start = 0;
+    for (int i = 0; i < fieldIndex; i++) {
+        start = line.indexOf(':', start);
+        if (start == -1) return "";
+        start++;
+    }
+    int end = line.indexOf(':', start);
+    if (end == -1) return line.substring(start);
+    return line.substring(start, end);
+}
+
 void processSerial() {
     if (Serial.available() == 0) return;
     String line = Serial.readStringUntil('\n');
@@ -83,19 +96,24 @@ void processSerial() {
         sendInventory();
     }
     else if (line.startsWith("LED_ON:")) {
-        int pin = line.substring(7).toInt();
+        int pin = getField(line, 1).toInt();
         setLed(pin, HIGH);
     }
     else if (line.startsWith("LED_OFF:")) {
-        int pin = line.substring(8).toInt();
+        int pin = getField(line, 1).toInt();
         setLed(pin, LOW);
     }
+    else if (line.startsWith("BUZZER_ON:")) {
+        int pin = getField(line, 1).toInt();
+        digitalWrite(pin, HIGH);
+    }
+    else if (line.startsWith("BUZZER_OFF:")) {
+        int pin = getField(line, 1).toInt();
+        digitalWrite(pin, LOW);
+    }
     else if (line.startsWith("BUZZER_TONE:")) {
-        // BUZZER_TONE:<pin>:<hz>
-        int firstColon = line.indexOf(':');
-        int secondColon = line.indexOf(':', firstColon + 1);
-        int pin = line.substring(firstColon + 1, secondColon).toInt();
-        int hz = line.substring(secondColon + 1).toInt();
+        int pin = getField(line, 1).toInt();
+        int hz = getField(line, 2).toInt();
         if (hz > 0) {
             tone(pin, hz);
         } else {
@@ -103,21 +121,23 @@ void processSerial() {
         }
     }
     else if (line.startsWith("BUZZER_NO_TONE:")) {
-        int pin = line.substring(15).toInt();
+        int pin = getField(line, 1).toInt();
         noTone(pin);
     }
+    else if (line.startsWith("LCD_TEAMS:")) {
+        lcdTeamLeft = getField(line, 1);
+        lcdTeamRight = getField(line, 2);
+        currentLcdMode = LCD_SCORES;
+        renderLcd();
+    }
     else if (line.startsWith("LCD_SCORES:")) {
-        // LCD_SCORES:<left>:<right>
-        int firstColon = line.indexOf(':');
-        int secondColon = line.indexOf(':', firstColon + 1);
-        lcdScoreLeft = line.substring(firstColon + 1, secondColon).toInt();
-        lcdScoreRight = line.substring(secondColon + 1).toInt();
+        lcdScoreLeft = getField(line, 1).toInt();
+        lcdScoreRight = getField(line, 2).toInt();
         currentLcdMode = LCD_SCORES;
         renderLcd();
     }
     else if (line.startsWith("LCD_GOAL:")) {
-        // LCD_GOAL:<team name>
-        lcdGoalTeam = line.substring(9);
+        lcdGoalSide = line.substring(9);
         currentLcdMode = LCD_GOAL;
         renderLcd();
     }
@@ -130,7 +150,6 @@ void processSerial() {
         lcd.clear();
     }
     else if (line.startsWith("LCD_CUSTOM:")) {
-        // LCD_CUSTOM:<text>
         lcdCustomText = line.substring(11);
         currentLcdMode = LCD_CUSTOM;
         renderLcd();
@@ -166,13 +185,9 @@ void readIrSensor(uint8_t pin, const char* name,
         currentState = digitalRead(pin);
     }
 
-    unsigned long now = millis();
     if (currentState == HIGH && lastState == LOW) {
-        if (now - lastTriggerMs >= IR_COOLDOWN_MS) {
-            Serial.print("SENSOR_TRIGGER:");
-            Serial.println(name);
-            lastTriggerMs = now;
-        }
+        Serial.print("SENSOR_TRIGGER:");
+        Serial.println(name);
     }
 
     lastState = currentState;
@@ -184,32 +199,36 @@ void readLdr() {
     Serial.println(value);
 }
 
+void printCentered(int row, String text) {
+    int padding = (16 - text.length()) / 2;
+    if (padding < 0) padding = 0;
+    lcd.setCursor(padding, row);
+    lcd.print(text);
+}
+
 void renderLcd() {
     lcd.clear();
     switch (currentLcdMode) {
         case LCD_SCORES: {
-            String scoreStr = String(lcdScoreLeft) + " - " + String(lcdScoreRight);
-            lcd.setCursor(0, 0);
-            lcd.print(scoreStr);
+            String teamsLine = lcdTeamLeft + " - " + lcdTeamRight;
+            String scoresLine = String(lcdScoreLeft) + "   -   " + String(lcdScoreRight);
+            printCentered(0, teamsLine);
+            printCentered(1, scoresLine);
             break;
         }
         case LCD_GOAL: {
-            lcd.setCursor(0, 0);
-            lcd.print("GOOOOOL de");
-            lcd.setCursor(0, 1);
-            lcd.print(lcdGoalTeam);
+            String teamName = (lcdGoalSide == "LEFT") ? lcdTeamLeft : lcdTeamRight;
+            printCentered(0, "GOOOOOL de");
+            printCentered(1, teamName);
             break;
         }
         case LCD_MATCH_END: {
-            lcd.setCursor(0, 0);
-            lcd.print("Partido");
-            lcd.setCursor(0, 1);
-            lcd.print("terminado");
+            printCentered(0, "Partido");
+            printCentered(1, "terminado");
             break;
         }
         case LCD_CUSTOM: {
-            lcd.setCursor(0, 0);
-            lcd.print(lcdCustomText);
+            printCentered(0, lcdCustomText);
             break;
         }
         case LCD_EMPTY:
