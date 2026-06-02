@@ -1,51 +1,102 @@
-using System.Linq;
 using StadiumSystem.Commands;
 using StadiumSystem.Domain;
 using StadiumSystem.Domain.Events;
 using StadiumSystem.Infrastructure;
 using StadiumSystem.Infrastructure.Data;
+using StadiumSystem.Infrastructure.Events;
 using StadiumSystem.Services;
 
 namespace StadiumSystem.Controllers;
 
-public class ScoreController : IEventHandler
+public class ScoreController
 {
     private readonly IDeviceRegistry _deviceRegistry;
     private readonly ArduinoConnection _arduinoConnection;
+    private readonly AppDbContext _db;
     private readonly ITerminalLogService? _logService;
     private Scoreboard _scoreboard;
+    private string _teamHome = "";
+    private string _teamAway = "";
+    private bool _isCelebrating;
 
     public ScoreController(
         IDeviceRegistry deviceRegistry,
         ArduinoConnection arduinoConnection,
+        AppDbContext db,
         ITerminalLogService? logService = null)
     {
         _deviceRegistry = deviceRegistry;
         _arduinoConnection = arduinoConnection;
+        _db = db;
         _logService = logService;
         _scoreboard = new Scoreboard();
+        _isCelebrating = false;
+
+        EventBus.Instance.Subscribe("MovementDetected", OnMovementDetected);
     }
 
-    public void ResetScores()
+    private void OnMovementDetected(IEvent e)
     {
+        if (e is not MovementDetectedEvent m) return;
+        var sensor = m.SensorType.ToUpperInvariant();
+        _logService?.Add(LogLevel.Info, $"Gol: {sensor}");
+
+        if (_isCelebrating) return;
+
+        if (sensor == "IR_HOME")
+        {
+            IncrementLocalScore();
+            TriggerCelebration("HOME");
+        }
+        else if (sensor == "IR_AWAY")
+        {
+            IncrementAwayScore();
+            TriggerCelebration("AWAY");
+        }
+    }
+
+    public void SetTeams(string teamHome, string teamAway)
+    {
+        _teamHome = teamHome;
+        _teamAway = teamAway;
         _scoreboard = new Scoreboard();
+        var lcd = _deviceRegistry.GetActuatorByType("LCD") as Devices.Actuators.ScreenLCD;
+        lcd?.ShowTeams(teamHome, teamAway);
+        UpdateScoreboardDisplay();
     }
 
-    public void SetScoreboard(Scoreboard scoreboard)
+    public void SyncWithActiveMatch()
     {
-        _scoreboard = scoreboard;
+        try
+        {
+            var match = _db.Matches.FirstOrDefault(m => m.IsActive);
+            if (match is null) return;
+
+            _teamHome = match.TeamLocal;
+            _teamAway = match.TeamAway;
+            _scoreboard = new Scoreboard();
+            for (int i = 0; i < match.ScoreLocal; i++) _scoreboard.IncreaseLocal();
+            for (int i = 0; i < match.ScoreAway; i++) _scoreboard.IncreaseAway();
+
+            var lcd = _deviceRegistry.GetActuatorByType("LCD") as Devices.Actuators.ScreenLCD;
+            lcd?.ShowTeams(_teamHome, _teamAway);
+            UpdateScoreboardDisplay();
+
+            _logService?.Add(LogLevel.Info, $"LCD sincronizado: {_teamHome} {_scoreboard.GetScores().local} - {_scoreboard.GetScores().away} {_teamAway}");
+        }
+        catch (Exception ex)
+        {
+            _logService?.Add(LogLevel.Error, $"Error sincronizando LCD: {ex.Message}");
+        }
+    }
+
+    public void ShowMatchEnd()
+    {
+        var lcd = _deviceRegistry.GetActuatorByType("LCD") as Devices.Actuators.ScreenLCD;
+        lcd?.ShowMatchEnd();
     }
 
     public (int local, int away) GetScores() => _scoreboard.GetScores();
-
-    private void BlinkAllLeds()
-    {
-        var leds = _deviceRegistry.GetAllLeds();
-        foreach (var led in leds)
-        {
-            _arduinoConnection.SendCommand(new LedOnCommand(led.Pin));
-        }
-    }
 
     private void UpdateScoreboardDisplay()
     {
@@ -54,92 +105,37 @@ public class ScoreController : IEventHandler
         lcd?.ShowScores(local, away);
     }
 
-    private async Task BlinkLedsWithDelayAsync(int times, int delayMs)
+    public async void TriggerCelebration(string side)
     {
-        var leds = _deviceRegistry.GetAllLeds();
-        for (int i = 0; i < times; i++)
-        {
-            foreach (var led in leds)
-            {
-                _arduinoConnection.SendCommand(new LedOnCommand(led.Pin));
-            }
-            await Task.Delay(delayMs);
-            foreach (var led in leds)
-            {
-                _arduinoConnection.SendCommand(new LedOffCommand(led.Pin));
-            }
-            await Task.Delay(delayMs);
-        }
+        _isCelebrating = true;
+        _arduinoConnection.SendCommand(new CelebrationCommand(side));
+        await Task.Delay(4200);
+        _isCelebrating = false;
     }
 
     public void IncrementLocalScore()
     {
         _scoreboard.IncreaseLocal();
-        var (l, a) = _scoreboard.GetScores();
-        _logService?.Add(LogLevel.Info, $"Local scored. Score {l} - {a}");
-
-        _ = BlinkLedsWithDelayAsync(3, 300);
         UpdateScoreboardDisplay();
 
-        try
+        var match = _db.Matches.FirstOrDefault(m => m.IsActive);
+        if (match != null)
         {
-            using var db = new AppDbContext();
-            var match = db.Matches.FirstOrDefault(m => m.IsActive);
-            if (match != null)
-            {
-                match.ScoreLocal += 1;
-                db.SaveChanges();
-                _logService?.Add(LogLevel.Info, $"DB actualizado: Match {match.Id} -> {match.ScoreLocal} - {match.ScoreAway}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[Score] Error actualizando DB: {ex.Message}");
+            match.ScoreLocal += 1;
+            _db.SaveChanges();
         }
     }
 
     public void IncrementAwayScore()
     {
         _scoreboard.IncreaseAway();
-        var (l, a) = _scoreboard.GetScores();
-        _logService?.Add(LogLevel.Info, $"Away scored. Score {l} - {a}");
-
-        _ = BlinkLedsWithDelayAsync(3, 300);
         UpdateScoreboardDisplay();
 
-        try
+        var match = _db.Matches.FirstOrDefault(m => m.IsActive);
+        if (match != null)
         {
-            using var db = new AppDbContext();
-            var match = db.Matches.FirstOrDefault(m => m.IsActive);
-            if (match != null)
-            {
-                match.ScoreAway += 1;
-                db.SaveChanges();
-                _logService?.Add(LogLevel.Info, $"DB actualizado: Match {match.Id} -> {match.ScoreLocal} - {match.ScoreAway}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[Score] Error actualizando DB: {ex.Message}");
-        }
-    }
-
-    public void Handle(IEvent @event)
-    {
-        if (@event is null) return;
-        _logService?.Add(LogLevel.Debug, $"Evento recibido: {@event.EventType}");
-        if (@event.EventType == "MovementDetected" && @event is MovementDetectedEvent m)
-        {
-            var sensor = m.SensorType.ToUpperInvariant();
-            _logService?.Add(LogLevel.Info, $"MovementDetected de {sensor}");
-            if (sensor == "PIR_HOME")
-            {
-                IncrementLocalScore();
-            }
-            else if (sensor == "PIR_AWAY")
-            {
-                IncrementAwayScore();
-            }
+            match.ScoreAway += 1;
+            _db.SaveChanges();
         }
     }
 }

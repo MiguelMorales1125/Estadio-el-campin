@@ -15,8 +15,8 @@ public class DeviceDiscoveryService : IDeviceDiscoveryService
     private readonly DeviceFactory _deviceFactory;
     private readonly IDeviceRegistry _deviceRegistry;
     private readonly ArduinoInventoryParser _parser;
-    private bool _inventoryReceived = false;
     private string _inventoryMessage = "";
+    private bool _inventoryReceived = false;
     private readonly object _lock = new();
 
     public DeviceDiscoveryService(
@@ -32,35 +32,49 @@ public class DeviceDiscoveryService : IDeviceDiscoveryService
 
     public async Task<bool> DiscoverDevicesAsync()
     {
-        _inventoryReceived = false;
-        _inventoryMessage = "";
+        var mergedInv = new ArduinoInventoryMessage();
 
-        Action<string> handler = OnInventoryReceived;
+        Action<string> handler = msg =>
+        {
+            if (msg.StartsWith("INVENTORY:"))
+            {
+                lock (_lock)
+                {
+                    _inventoryMessage = msg;
+                    _inventoryReceived = true;
+                }
+            }
+        };
+
         _arduinoConnection.MessageReceived += handler;
 
         try
         {
-            Console.WriteLine("[Discovery] Solicitando inventario a Arduino, esperando respuesta...");
-            var start = DateTime.UtcNow;
-            var maxWait = TimeSpan.FromSeconds(30);
-            while (!_inventoryReceived && DateTime.UtcNow - start < maxWait)
+            var globalStart = DateTime.UtcNow;
+            var maxGlobal = TimeSpan.FromSeconds(30);
+            int collected = 0;
+            int target = 3;
+
+            while (collected < target && DateTime.UtcNow - globalStart < maxGlobal)
             {
+                _inventoryReceived = false;
+                _inventoryMessage = "";
                 _arduinoConnection.SendCommand(new RequestInventoryCommand());
-                await Task.Delay(2000);
-                if (!_inventoryReceived)
-                    Console.WriteLine("[Discovery] Esperando inventario... (enviando solicitud)");
+
+                var reqStart = DateTime.UtcNow;
+                while (!_inventoryReceived && DateTime.UtcNow - reqStart < TimeSpan.FromSeconds(2))
+                    await Task.Delay(200);
+
+                if (_inventoryReceived)
+                {
+                    var inv = _parser.Parse(_inventoryMessage);
+                    MergeInto(mergedInv, inv);
+                    collected++;
+                }
             }
 
-            if (!_inventoryReceived)
-            {
-                Console.WriteLine("[Discovery] No se recibió inventario en el tiempo esperado");
-                return false;
-            }
-
-            var inventory = _parser.Parse(_inventoryMessage);
-            CreateDevicesFromInventory(inventory);
-
-            return true;
+            CreateDevicesFromInventory(mergedInv);
+            return mergedInv.Sensors.Count > 0 || mergedInv.Leds.Count > 0 || mergedInv.Actuators.Count > 0;
         }
         finally
         {
@@ -68,15 +82,22 @@ public class DeviceDiscoveryService : IDeviceDiscoveryService
         }
     }
 
-    private void OnInventoryReceived(string message)
+    private static void MergeInto(ArduinoInventoryMessage target, ArduinoInventoryMessage source)
     {
-        if (message.StartsWith("INVENTORY:"))
+        foreach (var s in source.Sensors)
         {
-            lock (_lock)
-            {
-                _inventoryMessage = message;
-                _inventoryReceived = true;
-            }
+            if (!target.Sensors.Any(x => x.Type == s.Type))
+                target.Sensors.Add(s);
+        }
+        foreach (var l in source.Leds)
+        {
+            if (!target.Leds.Any(x => x.Type == l.Type))
+                target.Leds.Add(l);
+        }
+        foreach (var a in source.Actuators)
+        {
+            if (!target.Actuators.Any(x => x.Type == a.Type))
+                target.Actuators.Add(a);
         }
     }
 

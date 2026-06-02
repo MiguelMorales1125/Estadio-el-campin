@@ -19,9 +19,29 @@ public class ScreenLCD : IActuator, IScoreDisplay
     public void ShowScores(int scoreLocal, int scoreAway)
     {
         IsOn = true;
+        SendCommand(new LcdShowScoresCommand(scoreLocal, scoreAway));
+    }
+
+    public void ShowTeams(string teamHome, string teamAway)
+    {
+        IsOn = true;
+        SendCommand(new LcdTeamsCommand(teamHome, teamAway));
+    }
+
+    public void ShowMatchEnd()
+    {
+        IsOn = true;
+        SendCommand(new LcdMatchEndCommand());
+    }
+
+    public void Clear()
+    {
+        SendCommand(new LcdEmptyCommand());
+    }
+
+    private void SendCommand(ICommand cmd)
+    {
         if (_connection is not null)
-        {
-            _connection.SendCommand(new LcdShowScoresCommand(scoreLocal, scoreAway));
-        }
+            _connection.SendCommand(cmd);
     }
 }

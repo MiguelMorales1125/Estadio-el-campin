@@ -29,11 +29,13 @@ public class DeviceFactory
         if (pin < 0)
             return null;
 
-        ISensor? sensor = type.ToUpperInvariant() switch
+        var typeUpper = type.ToUpperInvariant();
+
+        ISensor? sensor = typeUpper switch
         {
             "PIR" => new SensorPIR { Pin = pin, SensorType = "PIR" },
-            "PIR_HOME" => new SensorPIR { Pin = pin, SensorType = "PIR_HOME" },
-            "PIR_AWAY" => new SensorPIR { Pin = pin, SensorType = "PIR_AWAY" },
+            "IR_HOME" => new SensorPIR { Pin = pin, SensorType = "IR_HOME" },
+            "IR_AWAY" => new SensorPIR { Pin = pin, SensorType = "IR_AWAY" },
             "LDR" => new SensorLDR { Pin = pin },
             _ => null
         };
@@ -54,8 +56,10 @@ public class DeviceFactory
         return type.ToUpperInvariant() switch
         {
             "BUZZER" => new Buzzer { Pin = pin },
+            "BUZZER_HOME" => new Buzzer { Pin = pin },
+            "BUZZER_AWAY" => new Buzzer { Pin = pin },
             "LED" => new LED { Pin = pin, Type = type, Connection = _connection },
-            "LCD" => new ScreenLCD(_connection) { },
+            "LCD" => new ScreenLCD(_connection),
             _ => null
         };
     }

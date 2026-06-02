@@ -1,6 +1,7 @@
 using Spectre.Console;
 using StadiumSystem.Controllers;
 using StadiumSystem.Domain.Entities;
+using StadiumSystem.Infrastructure;
 using StadiumSystem.UI.Menus;
 using StadiumSystem.UI.Screens;
 
@@ -10,14 +11,16 @@ public sealed class ConsoleApp
 {
     private readonly AuthController _authController;
     private readonly UserController _userController;
-    private readonly LightController _lightController;
+    private readonly ArduinoConnection _arduinoConnection;
+    private readonly ScoreController _scoreController;
     private readonly StadiumSystem.Services.ITerminalLogService _logService;
 
-    public ConsoleApp(AuthController authController, UserController userController, LightController lightController, StadiumSystem.Services.ITerminalLogService logService)
+    public ConsoleApp(AuthController authController, UserController userController, LightController lightController, ScoreController scoreController, StadiumSystem.Services.ITerminalLogService logService, ArduinoConnection arduinoConnection)
     {
         _authController = authController;
         _userController = userController;
-        _lightController = lightController;
+        _arduinoConnection = arduinoConnection;
+        _scoreController = scoreController;
         _logService = logService;
     }
 
@@ -58,10 +61,10 @@ public sealed class ConsoleApp
             switch (sessionOption)
             {
                 case SessionMenuOption.MatchManagement:
-                    MatchManagementScreen.Show(authenticatedUser);
+                    MatchManagementScreen.Show(authenticatedUser, _scoreController);
                     break;
                 case SessionMenuOption.StadiumControl:
-                    StadiumControlScreen.Show(authenticatedUser, _lightController);
+                    StadiumControlScreen.Show(authenticatedUser, _arduinoConnection);
                     break;
                 case SessionMenuOption.TerminalLogs:
                     StadiumSystem.UI.Screens.TerminalLogsScreen.Show(_logService);

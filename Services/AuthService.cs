@@ -28,30 +28,23 @@ public class AuthService
 
         string? adminPassword = Environment.GetEnvironmentVariable("ADMIN_PASSWORD");
 
-        if (env != "Development" && string.IsNullOrEmpty(adminPassword))
+        if (string.IsNullOrEmpty(adminPassword))
         {
-            Console.WriteLine("Skipping admin seed: not in Development and ADMIN_PASSWORD not set.");
+            Console.WriteLine("ADMIN_PASSWORD no definida. Admin no creado.");
             return;
         }
 
-        if (!_dbContext.Users.Any(u => u.Role == Roles.ADMIN.ToString()))
-        {
-            string passwordToUse = adminPassword ?? string.Empty;
-            if (string.IsNullOrEmpty(passwordToUse))
-            {
-                passwordToUse = "admin123";
-                Console.WriteLine("Warning: DEVELOPMENT ONLY - using default admin password 'admin123' because ADMIN_PASSWORD is not set.");
-            }
+        if (_dbContext.Users.Any(u => u.Role == Roles.ADMIN.ToString()))
+            return;
 
-            _dbContext.Users.Add(new User
-            {
-                Username = "admin",
-                PasswordHash = _passwordHasher.HashPassword(passwordToUse),
-                Role = Roles.ADMIN.ToString()
-            });
-            _dbContext.SaveChanges();
-            Console.WriteLine("Admin user created.");
-        }
+        _dbContext.Users.Add(new User
+        {
+            Username = "admin",
+            PasswordHash = _passwordHasher.HashPassword(adminPassword),
+            Role = Roles.ADMIN.ToString()
+        });
+        _dbContext.SaveChanges();
+        Console.WriteLine("Usuario admin creado.");
     }
 
     public User? Login(string username, string password)
@@ -62,7 +55,7 @@ public class AuthService
         bool isValid = _passwordHasher.VerifyPassword(password, user.PasswordHash);
         if (isValid)
         {
-            _auditLogService.Log(user, "LOGIN", CommandCategory.AUTH, $"Usuario '{user.Username}' inició sesión");
+            _auditLogService.Log(user, "LOGIN", CommandCategory.AUTH, $"Usuario '{user.Username}' inicio sesion");
         }
 
         return isValid ? user : null;

@@ -13,31 +13,28 @@ public class EventBus
         _subscribers = new Dictionary<string, List<Action<IEvent>>>();
     }
 
-    public static EventBus GetInstance()
+    public static EventBus Instance
     {
-        _instance ??= new EventBus();
-        return _instance;
+        get
+        {
+            _instance ??= new EventBus();
+            return _instance;
+        }
     }
 
     public void Publish(IEvent @event)
     {
-        List<Action<IEvent>> handlers;
-
+        if (@event == null) return;
+        List<Action<IEvent>>? handlers;
         lock (_lock)
         {
-            if (!_subscribers.TryGetValue(@event.EventType, out var registeredHandlers)) return;
-            handlers = new List<Action<IEvent>>(registeredHandlers);
+            if (!_subscribers.TryGetValue(@event.EventType, out handlers)) return;
+            handlers = handlers.ToList();
         }
 
         foreach (var handler in handlers)
         {
-            try
-            {
-                handler(@event);
-            }
-            catch
-            {
-            }
+            try { handler(@event); } catch { }
         }
     }
 
@@ -45,16 +42,11 @@ public class EventBus
     {
         lock (_lock)
         {
-            if (!_subscribers.TryGetValue(eventType, out var handlers))
-            {
-                handlers = new List<Action<IEvent>>();
-                _subscribers[eventType] = handlers;
-            }
+            if (!_subscribers.ContainsKey(eventType))
+                _subscribers[eventType] = new List<Action<IEvent>>();
 
-            if (!handlers.Contains(handler))
-            {
-                handlers.Add(handler);
-            }
+            if (!_subscribers[eventType].Any(h => h == handler))
+                _subscribers[eventType].Add(handler);
         }
     }
 
@@ -63,13 +55,9 @@ public class EventBus
         lock (_lock)
         {
             if (!_subscribers.TryGetValue(eventType, out var handlers)) return;
-
             handlers.Remove(handler);
-
             if (handlers.Count == 0)
-            {
                 _subscribers.Remove(eventType);
-            }
         }
     }
 }

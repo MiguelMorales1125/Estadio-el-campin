@@ -35,19 +35,23 @@ public class ArduinoInventoryParser
             return inventory;
 
         var content = message.Substring("INVENTORY:".Length);
-        var parts = content.Split(',');
+        var parts = content.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
 
         foreach (var part in parts)
         {
-            var tokens = part.Split(':');
+            var trimmed = part.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+                continue;
+
+            var tokens = trimmed.Split(':');
             if (tokens.Length < 3)
                 continue;
 
             var deviceType = tokens[0].Trim();
             var subType = tokens[1].Trim();
-            var pin = tokens[2].Trim();
+            var pinStr = tokens[2].Trim();
 
-            if (!int.TryParse(pin, out var pinNumber))
+            if (!int.TryParse(pinStr, out var pinNumber))
                 continue;
 
             switch (deviceType)

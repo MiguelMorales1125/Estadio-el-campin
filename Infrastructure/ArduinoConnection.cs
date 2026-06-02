@@ -54,27 +54,22 @@ public class ArduinoConnection : IDisposable
     public bool StartListening()
     {
         if (_port.IsOpen)
-        {
-            _logService?.Add($"Puerto ya está abierto");
             return true;
-        }
         try
         {
-            _logService?.Add(LogLevel.Info, $"Intentando abrir puerto: {_portName}");
             bool opened = _port.Open();
             if (!opened)
             {
                 _logService?.Add(LogLevel.Warn, $"No se pudo abrir puerto: {_portName}");
                 return false;
             }
-            _logService?.Add(LogLevel.Info, $"Puerto abierto exitosamente: {_portName}");
+            _logService?.Add(LogLevel.Info, $"Puerto abierto: {_portName}");
             _port.DataReceived += OnDataReceived;
-            _logService?.Add(LogLevel.Debug, $"Suscripción completada, escuchando datos");
             return true;
         }
         catch (Exception ex)
         {
-            _logService?.Add($"Error al abrir {_portName}: {ex.Message}");
+            _logService?.Add(LogLevel.Error, $"Error al abrir {_portName}: {ex.Message}");
             return false;
         }
     }
@@ -83,9 +78,7 @@ public class ArduinoConnection : IDisposable
     {
         try
         {
-            _logService?.Add(LogLevel.Debug, "OnDataReceived evento disparado");
             string chunk = _port.ReadExisting();
-            _logService?.Add(LogLevel.Debug, $"Datos leídos: '{chunk}' (length={chunk.Length})");
             lock (_bufferLock)
             {
                 _buffer += chunk;
@@ -94,15 +87,11 @@ public class ArduinoConnection : IDisposable
                 {
                     string line = _buffer.Substring(0, idx).Trim('\r', '\n', ' ', '\t');
                     _buffer = _buffer.Substring(idx + 1);
-                    _logService?.Add(LogLevel.Info, $"Línea completada: '{line}'");
                     if (!string.IsNullOrEmpty(line)) ProcessIncomingMessage(line);
                 }
             }
         }
-        catch (Exception ex)
-        {
-            _logService?.Add(LogLevel.Error, $"Error en OnDataReceived: {ex.GetType().Name} - {ex.Message}");
-        }
+        catch { }
     }
 
     public void ProcessIncomingMessage(string message)
@@ -112,10 +101,7 @@ public class ArduinoConnection : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            _port?.Dispose();
-        }
+        try { _port?.Dispose(); }
         catch { }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Spectre.Console;
+using StadiumSystem.Controllers;
 using StadiumSystem.Domain.Entities;
 using StadiumSystem.Domain.Enums;
 using StadiumSystem.Infrastructure.Data;
@@ -12,7 +13,7 @@ namespace StadiumSystem.UI.Screens;
 
 public static class MatchManagementScreen
 {
-    public static void Show(User currentUser)
+    public static void Show(User currentUser, ScoreController scoreController)
     {
         bool running = true;
 
@@ -66,13 +67,13 @@ public static class MatchManagementScreen
                     ViewCurrentMatch();
                     break;
                 case 1:
-                    CreateNewMatch(currentUser);
+                    CreateNewMatch(currentUser, scoreController);
                     break;
                 case 2:
-                    UpdateScore(currentUser);
+                    UpdateScore(currentUser, scoreController);
                     break;
                 case 3:
-                    FinishMatch(currentUser);
+                    FinishMatch(currentUser, scoreController);
                     break;
                 case 4:
                     ViewMatchHistory();
@@ -119,7 +120,7 @@ public static class MatchManagementScreen
         Pause();
     }
 
-    private static void CreateNewMatch(User currentUser)
+    private static void CreateNewMatch(User currentUser, ScoreController scoreController)
     {
         AnsiConsole.Clear();
         AnsiConsole.Write(new FigletText("Nuevo Partido").Centered().Color(Theme.HeaderColor));
@@ -133,28 +134,50 @@ public static class MatchManagementScreen
             return;
         }
 
-        string teamLocal = AnsiConsole.Prompt(
-            new TextPrompt<string>($"{Theme.Accent("Equipo Local")}: ")
-                .Validate(v => !string.IsNullOrWhiteSpace(v)
-                    ? ValidationResult.Success()
-                    : ValidationResult.Error("El equipo no puede estar vacío.")));
+        var category = AnsiConsole.Prompt(
+            new SelectionPrompt<string>()
+                .Title($"{Theme.Accent("Categoria de equipos")}")
+                .AddChoices(new[] { "Selecciones del mundo", "Futbol Colombiano", "Escribir manual" }));
 
-        if (string.Equals(teamLocal.Trim(), "cancel", StringComparison.OrdinalIgnoreCase))
+        string teamLocal;
+        string teamAway;
+
+        if (category == "Escribir manual")
         {
-            AnsiConsole.MarkupLine(Theme.Muted("Operación cancelada."));
-            Pause();
-            return;
+            teamLocal = AnsiConsole.Prompt(
+                new TextPrompt<string>($"{Theme.Accent("Equipo Local")}: ")
+                    .Validate(v => !string.IsNullOrWhiteSpace(v)
+                        ? ValidationResult.Success()
+                        : ValidationResult.Error("El equipo no puede estar vacio.")));
+
+            teamAway = AnsiConsole.Prompt(
+                new TextPrompt<string>($"{Theme.Accent("Equipo Visitante")}: ")
+                    .Validate(v => !string.IsNullOrWhiteSpace(v)
+                        ? ValidationResult.Success()
+                        : ValidationResult.Error("El equipo no puede estar vacio.")));
+        }
+        else
+        {
+            var teams = category == "Selecciones del mundo"
+                ? TeamPresets.Countries
+                : TeamPresets.ColombianTeams;
+
+            teamLocal = AnsiConsole.Prompt(
+                new SelectionPrompt<string>()
+                    .Title($"{Theme.Accent("Equipo Local")}")
+                    .PageSize(10)
+                    .AddChoices(teams));
+
+            teamAway = AnsiConsole.Prompt(
+                new SelectionPrompt<string>()
+                    .Title($"{Theme.Accent("Equipo Visitante")}")
+                    .PageSize(10)
+                    .AddChoices(teams.Where(t => t != teamLocal)));
         }
 
-        string teamAway = AnsiConsole.Prompt(
-            new TextPrompt<string>($"{Theme.Accent("Equipo Visitante")}: ")
-                .Validate(v => !string.IsNullOrWhiteSpace(v)
-                    ? ValidationResult.Success()
-                    : ValidationResult.Error("El equipo no puede estar vacío.")));
-
-        if (string.Equals(teamAway.Trim(), "cancel", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(teamLocal) || string.IsNullOrWhiteSpace(teamAway))
         {
-            AnsiConsole.MarkupLine(Theme.Muted("Operación cancelada."));
+            AnsiConsole.MarkupLine(Theme.Muted("Operacion cancelada."));
             Pause();
             return;
         }
@@ -189,9 +212,11 @@ public static class MatchManagementScreen
             db.SaveChanges();
             auditLogService.Log(currentUser, "CREATE_MATCH", CommandCategory.DATABASE, $"Partido creado: {teamLocal.Trim()} vs {teamAway.Trim()}");
 
-            AnsiConsole.MarkupLine(Theme.Success("✓ Partido creado exitosamente."));
+            AnsiConsole.MarkupLine(Theme.Success("Partido creado exitosamente."));
             AnsiConsole.MarkupLine(Theme.Muted($"  {Markup.Escape(teamLocal)} vs {Markup.Escape(teamAway)}"));
             AnsiConsole.MarkupLine(Theme.Muted("  El estado del estadio fue cambiado a: ACTIVO"));
+
+            scoreController.SetTeams(teamLocal.Trim(), teamAway.Trim());
         }
         catch (Exception ex)
         {
@@ -201,7 +226,7 @@ public static class MatchManagementScreen
         Pause();
     }
 
-    private static void UpdateScore(User currentUser)
+    private static void UpdateScore(User currentUser, ScoreController scoreController)
     {
         AnsiConsole.Clear();
         AnsiConsole.Write(new FigletText("Actualizar Marcador").Centered().Color(Theme.HeaderColor));
@@ -265,6 +290,8 @@ public static class MatchManagementScreen
 
             AnsiConsole.MarkupLine(Theme.Success("✓ Marcador actualizado."));
             AnsiConsole.MarkupLine(Theme.Muted($"  Nuevo marcador: {Markup.Escape(matchToUpdate.TeamLocal)} {matchToUpdate.ScoreLocal} - {matchToUpdate.ScoreAway} {Markup.Escape(matchToUpdate.TeamAway)}"));
+
+            scoreController.SyncWithActiveMatch();
         }
         catch (Exception ex)
         {
@@ -274,7 +301,7 @@ public static class MatchManagementScreen
         Pause();
     }
 
-    private static void FinishMatch(User currentUser)
+    private static void FinishMatch(User currentUser, ScoreController scoreController)
     {
         AnsiConsole.Clear();
         AnsiConsole.Write(new FigletText("Terminar Partido").Centered().Color(Theme.HeaderColor));
@@ -325,6 +352,8 @@ public static class MatchManagementScreen
                 AnsiConsole.MarkupLine(Theme.Success("✓ Partido finalizado exitosamente."));
                 AnsiConsole.MarkupLine(Theme.Muted($"  Resultado final: {Markup.Escape(matchToFinish.TeamLocal)} {matchToFinish.ScoreLocal} - {matchToFinish.ScoreAway} {Markup.Escape(matchToFinish.TeamAway)}"));
                 AnsiConsole.MarkupLine(Theme.Muted("  El estado del estadio fue cambiado a: DISPONIBLE"));
+
+                scoreController.ShowMatchEnd();
             }
             else
             {
