@@ -1,10 +1,7 @@
-using StadiumSystem.Enums;
+using StadiumSystem.Domain.Enums;
 
 namespace StadiumSystem.Audio;
 
-<summary>
-
-</summary>
 public interface IAudioDevice
 {
     void Play(SoundTracks track);

@@ -1,4 +1,4 @@
-namespace StadiumSystem.Enums;
+namespace StadiumSystem.Domain.Enums;
 
 public enum SoundTracks
 {
